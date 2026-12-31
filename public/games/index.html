@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="بازی‌های AJ79؛ تجربه‌های سرگرم‌کننده و رقابتی در یک مجموعه.">
+  <title>بازی‌ها | AJ79</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/site.css">
+  <script src="/assets/js/site.js" defer></script>
+  <style>
+    .games-hero{position:relative;padding:58px 0 38px;text-align:center;overflow:hidden}
+    .games-hero:before{content:"";position:absolute;width:360px;height:220px;top:0;left:50%;transform:translateX(-50%);background:#667dff20;filter:blur(75px);z-index:-1}
+    .games-hero h1{font-size:clamp(38px,6vw,62px);margin:14px 0}
+    .games-hero p{max-width:610px;margin:0 auto;color:var(--muted);font-size:13px;line-height:2.2}
+    .games-meta{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:23px}
+    .games-meta span{border:1px solid var(--line);border-radius:30px;padding:5px 12px;color:#aab6d3;font-size:9px}
+    .games-meta b{color:var(--cyan);font-weight:700}
+    .catalog-heading{display:flex;align-items:end;justify-content:space-between;margin:22px 0 18px}
+    .catalog-heading h2{font-size:20px;margin:4px 0}
+    .catalog-heading p{font-size:10px;color:var(--muted);margin:0}
+    .catalog-count{font-size:10px;color:#94a1c1}
+    .games-grid{max-width:100%;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px}
+    .game-card{position:relative;display:flex;flex-direction:column;min-height:100%;background:linear-gradient(150deg,#1a2542,#141c32)}
+    .game-card-art{height:190px;flex:none}
+    .game-card-body{display:flex;flex:1;flex-direction:column;padding:20px}
+    .game-card-body h2{font-size:19px;margin:10px 0 2px}
+    .game-card-body p{font-size:11px;line-height:2.1;min-height:66px;margin:7px 0 14px}
+    .game-card-body .card-link{margin-top:auto;padding-top:12px;border-top:1px solid var(--line)}
+    .game-card-coming{opacity:1}
+    .game-card-coming .coming-art{height:190px;background:radial-gradient(circle,#e879c722,transparent 60%),linear-gradient(135deg,#302344,#1a1d36);color:#e99bd4}
+    .game-card-coming .game-card-body{min-height:185px}
+    .game-card-name .coming-art{background:radial-gradient(circle,#5de1e622,transparent 60%),linear-gradient(135deg,#1b3448,#171e35);color:var(--cyan)}
+    .status-pill.status-dev{color:#f1c77b}
+    .status-pill.status-dev span{background:#f1c77b;box-shadow:0 0 14px #f1c77b}
+    .catalog-note{margin:26px 0 0;padding:17px 20px;border:1px solid var(--line);border-radius:14px;background:#ffffff05;color:#9ba8c5;font-size:10px;line-height:2}
+    .catalog-note strong{color:#dce5ff}
+    @media(max-width:850px){.games-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:560px){.games-hero{padding:40px 0 26px}.games-hero p{font-size:11px}.catalog-heading{align-items:start;gap:10px}.games-grid{grid-template-columns:1fr;max-width:440px;margin:auto}.game-card-art,.game-card-coming .coming-art{height:180px}.game-card-body p{min-height:0}}
+  </style>
+</head>
+<body>
+  <div class="ambient ambient-a"></div><div class="ambient ambient-b"></div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="AJ79 صفحه اصلی"><span class="brand-mark">AJ<span>79</span></span><span class="brand-caption">DIGITAL WORLD</span></a>
+    <button class="menu-toggle" type="button" aria-label="باز کردن منو" aria-expanded="false">☰</button>
+    <nav class="main-nav" aria-label="منوی اصلی"><a href="/">خانه</a><a class="active" href="/games/">بازی‌ها</a><a href="/#about">درباره ما</a></nav>
+    <a class="header-cta" href="/">صفحه اصلی <span>↗</span></a>
+  </header>
+  <main class="container inner-page">
+    <div class="breadcrumbs"><a href="/">خانه</a><span>←</span><span>بازی‌ها</span></div>
+    <section class="games-hero">
+      <span class="eyebrow"><i></i> AJ79 PLAY ZONE</span>
+      <h1>وقتشه <span class="gradient-text">بازی رو شروع کنی.</span></h1>
+      <p>به مجموعه بازی‌های AJ79 خوش آمدی؛ اینجا تجربه‌های رقابتی، سرگرمی‌های دوستانه و بازی‌های تازه را پیدا می‌کنی. مجموعه ما به‌مرور بزرگ‌تر می‌شود.</p>
+      <div class="games-meta"><span><b>01</b> بازی معرفی‌شده</span><span><b>01</b> پروژه در حال توسعه</span><span>تجربه‌های تازه در راه‌اند</span></div>
+    </section>
+    <section aria-labelledby="catalog-title">
+      <div class="catalog-heading"><div><span class="section-kicker">GAME COLLECTION</span><h2 id="catalog-title">بازی‌های مجموعه</h2><p>وضعیت هر پروژه به‌صورت شفاف مشخص شده است.</p></div><span class="catalog-count">AJ79 · GAMES</span></div>
+      <div class="games-grid">
+        <a class="game-card" href="/games/doz-online/">
+          <div class="game-card-art"><div class="tic-board small-board"><i>×</i><i>○</i><i>×</i><i>○</i><i>×</i><i>○</i><i>○</i><i>×</i><i>○</i></div><span class="art-corner">AJ79 ORIGINAL</span></div>
+          <div class="game-card-body"><span class="status-pill status-dev"><span></span> در حال آماده‌سازی</span><h2>دوز آنلاین</h2><p>یک رقابت دونفره سریع و دوستانه؛ با امکان گسترش به اتاق خصوصی، دعوت دوستان و جدول رتبه‌بندی.</p><span class="card-link">مشاهده جزئیات بازی <b>←</b></span></div>
+        </a>
+        <article class="game-card game-card-coming game-card-name">
+          <div class="coming-art"><span>✦</span><small>COMING SOON</small></div>
+          <div class="game-card-body"><span class="status-pill status-dev"><span></span> در حال توسعه</span><h2>اسم و فامیل</h2><p>بازی گروهی و خاطره‌انگیز اسم و فامیل با دسته‌بندی‌های متنوع و رقابت چندنفره.</p><span class="card-link">به‌زودی در مجموعه AJ79</span></div>
+        </article>
+        <article class="game-card game-card-coming">
+          <div class="coming-art"><span>✧</span><small>NEXT ADVENTURE</small></div>
+          <div class="game-card-body"><span class="soon-label">در برنامه آینده</span><h2>بازی بعدی</h2><p>جای بازی‌های تازه در این مجموعه باز است؛ پروژه‌های بعدی پس از آماده‌شدن معرفی می‌شوند.</p><span class="card-link">منتظر خبرهای تازه باش</span></div>
+        </article>
+      </div>
+      <div class="catalog-note"><strong>یک نکته:</strong> نمایش یک بازی در این صفحه به معنی آماده‌بودن نسخه اجرایی آن نیست. لینک و وضعیت هر بازی فقط زمانی فعال یا به‌روزرسانی می‌شود که نسخه مربوط آماده باشد.</div>
+    </section>
+    <a class="back-link" href="/">← بازگشت به صفحه اصلی</a>
+  </main>
+  <footer class="site-footer container"><a class="footer-brand" href="/">AJ<span>79</span></a><span>© <span data-year></span> AJ79 · تمامی حقوق محفوظ است.</span><div><a href="/games/">بازی‌ها</a><a href="/#about">درباره ما</a></div></footer>
+</body>
+</html>
