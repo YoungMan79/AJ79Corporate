@@ -36,10 +36,11 @@ export class DozHub {
     this.env = env;
     this.queue = [];
     this.rooms = new Map();
-    this.sockets = new Map();
+    this.matches = new Map();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.queue = (await ctx.storage.get("queue")) || [];
       this.rooms = new Map((await ctx.storage.get("rooms")) || []);
+      this.matches = new Map((await ctx.storage.get("matches")) || []);
     });
   }
 
@@ -61,6 +62,8 @@ export class DozHub {
           { id: opponent.playerId, side: 0 },
           { id: playerId, side: 1 }
         ], "ranked");
+        this.matches.set(opponent.playerId, { roomCode: room.code, side: 0 });
+        this.matches.set(playerId, { roomCode: room.code, side: 1 });
         await this.persist();
         return json({ status: "matched", playerId, roomCode: room.code, side: 1 }, 200, cors);
       }
@@ -71,6 +74,8 @@ export class DozHub {
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "GET") {
       const playerId = url.searchParams.get("playerId");
+      const matched = this.matches.get(playerId);
+      if (matched) return json({ status: "matched", ...matched }, 200, cors);
       const index = this.queue.findIndex(x => x.playerId === playerId);
       if (index < 0) return json({ status: "not_queued" }, 200, cors);
       return json({ status: "queued", position: index + 1, waitingSeconds: Math.floor((now() - this.queue[index].joinedAt) / 1000) }, 200, cors);
@@ -167,6 +172,7 @@ export class DozHub {
   async persist() {
     await this.ctx.storage.put("queue", this.queue);
     await this.ctx.storage.put("rooms", [...this.rooms.entries()]);
+    await this.ctx.storage.put("matches", [...this.matches.entries()]);
   }
 
   broadcast(roomCode, payload, except) {
