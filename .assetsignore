@@ -1,0 +1,6 @@
+src/**
+migrations/**
+wrangler.jsonc
+.assetsignore
+.gitignore
+README.md
