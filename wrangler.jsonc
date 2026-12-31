@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aj79-corporate",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DOZ_HUB", "class_name": "DozHub" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-doz-hub", "new_sqlite_classes": ["DozHub"] }
+  ]
+}
