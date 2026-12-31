@@ -69,6 +69,13 @@ export class DozHub {
       return json({ status: "queued", playerId, position: this.queue.length }, 200, cors);
     }
 
+    if (url.pathname === "/api/matchmaking/queue" && request.method === "GET") {
+      const playerId = url.searchParams.get("playerId");
+      const index = this.queue.findIndex(x => x.playerId === playerId);
+      if (index < 0) return json({ status: "not_queued" }, 200, cors);
+      return json({ status: "queued", position: index + 1, waitingSeconds: Math.floor((now() - this.queue[index].joinedAt) / 1000) }, 200, cors);
+    }
+
     if (url.pathname === "/api/matchmaking/queue" && request.method === "DELETE") {
       const playerId = url.searchParams.get("playerId");
       this.queue = this.queue.filter(x => x.playerId !== playerId);
