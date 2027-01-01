@@ -5,3 +5,8 @@
 .online-join{margin-top:10px}.online-join input{min-width:130px;flex:1;background:#0e1629;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px;font:12px var(--font);letter-spacing:2px}
 #doz-status{font-size:11px;color:var(--cyan);margin:13px 0 0;min-height:24px}
 @media(max-width:520px){.online-actions>*{flex:1}.online-connect{padding:15px}}
+
+.account-fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}
+.account-fields input{min-width:0;width:100%;background:#0e1629;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px;font:12px var(--font)}
+#aj-account-status{font-size:11px;color:var(--cyan);margin:13px 0 0;min-height:24px}
+@media(max-width:560px){.account-fields{grid-template-columns:1fr}}
