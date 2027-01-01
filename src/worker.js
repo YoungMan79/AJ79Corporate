@@ -1,9 +1,11 @@
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
-  status,
-  headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }
 });
 const code = () => crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
 const now = () => Date.now();
+const enc = new TextEncoder();
+const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
 
 export default {
   async fetch(request, env) {
@@ -11,7 +13,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders(request) });
       if (url.pathname === "/api/health" && request.method === "GET") {
-        return json({ ok: true, service: "AJ79 Doz", stage: "realtime-foundation", timestamp: now() }, 200, corsHeaders(request));
+        return json({ ok: true, service: "AJ79 Doz", stage: "authoritative-game-and-account-foundation", timestamp: now() }, 200, corsHeaders(request));
       }
       const id = env.DOZ_HUB.idFromName("global-matchmaking");
       return env.DOZ_HUB.get(id).fetch(request);
@@ -22,77 +24,102 @@ export default {
 
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "*";
-  return {
-    "access-control-allow-origin": origin,
-    "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
-    "access-control-allow-headers": "content-type,authorization",
-    "vary": "Origin"
-  };
+  return { "access-control-allow-origin": origin, "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
+    "access-control-allow-headers": "content-type,authorization", "vary": "Origin" };
 }
 
 export class DozHub {
   constructor(ctx, env) {
-    this.ctx = ctx;
-    this.env = env;
-    this.queue = [];
-    this.rooms = new Map();
-    this.matches = new Map();
+    this.ctx = ctx; this.env = env;
+    this.queue = []; this.rooms = new Map(); this.matches = new Map();
+    this.accounts = new Map(); this.usernames = new Map(); this.sessions = new Map();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.queue = (await ctx.storage.get("queue")) || [];
       this.rooms = new Map((await ctx.storage.get("rooms")) || []);
       this.matches = new Map((await ctx.storage.get("matches")) || []);
+      this.accounts = new Map((await ctx.storage.get("accounts")) || []);
+      this.usernames = new Map((await ctx.storage.get("usernames")) || []);
+      this.sessions = new Map((await ctx.storage.get("sessions")) || []);
     });
   }
 
   async fetch(request) {
     await this.ready;
-    const url = new URL(request.url);
-    const cors = corsHeaders(request);
+    const url = new URL(request.url), cors = corsHeaders(request);
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+    const body = () => request.json().catch(() => null);
+
+    if (url.pathname === "/api/auth/register" && request.method === "POST") {
+      const data = await body();
+      const username = normalizeUsername(data?.username), password = data?.password;
+      if (!validUsername(username) || !validPassword(password)) return json({ error: "نام کاربری باید ۳ تا ۲۰ نویسه و رمز عبور حداقل ۱۰ نویسه باشد." }, 400, cors);
+      if (this.usernames.has(username)) return json({ error: "این نام کاربری قبلاً ثبت شده است." }, 409, cors);
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const hash = await passwordHash(password, salt);
+      const id = crypto.randomUUID();
+      const account = { id, username, salt: b64(salt), passwordHash: b64(hash), createdAt: now(), sessionHash: null, sessionExpiresAt: 0 };
+      this.accounts.set(id, account); this.usernames.set(username, id);
+      const token = await this.issueSession(account);
+      await this.persist();
+      return json({ status: "registered", account: publicAccount(account), token, expiresAt: account.sessionExpiresAt }, 201, cors);
+    }
+
+    if (url.pathname === "/api/auth/login" && request.method === "POST") {
+      const data = await body(), username = normalizeUsername(data?.username), password = data?.password;
+      const id = this.usernames.get(username), account = id && this.accounts.get(id);
+      if (!account || typeof password !== "string" || !await verifyPassword(password, account)) return json({ error: "نام کاربری یا رمز عبور اشتباه است." }, 401, cors);
+      if (account.sessionHash && account.sessionExpiresAt > now()) return json({ error: "این حساب هم‌اکنون روی دستگاه دیگری فعال است. ابتدا از آن دستگاه خارج شو." }, 409, cors);
+      const token = await this.issueSession(account);
+      await this.persist();
+      return json({ status: "logged_in", account: publicAccount(account), token, expiresAt: account.sessionExpiresAt }, 200, cors);
+    }
+
+    if (url.pathname === "/api/auth/me" && request.method === "GET") {
+      const account = await this.authenticate(request);
+      return account ? json({ authenticated: true, account: publicAccount(account) }, 200, cors) : json({ authenticated: false }, 401, cors);
+    }
+
+    if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (account) { account.sessionHash = null; account.sessionExpiresAt = 0; await this.persist(); }
+      return json({ status: "logged_out" }, 200, cors);
+    }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "POST") {
-      const body = await this.body(request);
-      if (!body || !validConfig(body.config)) return json({ error: "تنظیمات مسابقه معتبر نیست." }, 400, cors);
-      const playerId = crypto.randomUUID();
-      const entry = { playerId, config: body.config, joinedAt: now() };
-      const opponentIndex = this.queue.findIndex(x => sameConfig(x.config, body.config));
+      const data = await body();
+      if (!data || !validConfig(data.config)) return json({ error: "تنظیمات مسابقه معتبر نیست." }, 400, cors);
+      const playerId = crypto.randomUUID(), entry = { playerId, config: data.config, joinedAt: now() };
+      const opponentIndex = this.queue.findIndex(x => sameConfig(x.config, data.config));
       if (opponentIndex >= 0) {
         const opponent = this.queue.splice(opponentIndex, 1)[0];
-        const room = this.makeRoom(body.config, [
-          { id: opponent.playerId, side: 0 },
-          { id: playerId, side: 1 }
-        ], "ranked");
+        const room = this.makeRoom(data.config, [{ id: opponent.playerId, side: 0 }, { id: playerId, side: 1 }], "ranked");
         this.matches.set(opponent.playerId, { roomCode: room.code, side: 0 });
         this.matches.set(playerId, { roomCode: room.code, side: 1 });
         await this.persist();
         return json({ status: "matched", playerId, roomCode: room.code, side: 1 }, 200, cors);
       }
-      this.queue.push(entry);
-      await this.persist();
+      this.queue.push(entry); await this.persist();
       return json({ status: "queued", playerId, position: this.queue.length }, 200, cors);
     }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "GET") {
-      const playerId = url.searchParams.get("playerId");
-      const matched = this.matches.get(playerId);
+      const playerId = url.searchParams.get("playerId"), matched = this.matches.get(playerId);
       if (matched) return json({ status: "matched", ...matched }, 200, cors);
       const index = this.queue.findIndex(x => x.playerId === playerId);
-      if (index < 0) return json({ status: "not_queued" }, 200, cors);
-      return json({ status: "queued", position: index + 1, waitingSeconds: Math.floor((now() - this.queue[index].joinedAt) / 1000) }, 200, cors);
+      return index < 0 ? json({ status: "not_queued" }, 200, cors) :
+        json({ status: "queued", position: index + 1, waitingSeconds: Math.floor((now() - this.queue[index].joinedAt) / 1000) }, 200, cors);
     }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "DELETE") {
       const playerId = url.searchParams.get("playerId");
       this.queue = this.queue.filter(x => x.playerId !== playerId);
-      await this.persist();
-      return json({ status: "cancelled" }, 200, cors);
+      await this.persist(); return json({ status: "cancelled" }, 200, cors);
     }
 
     if (url.pathname === "/api/rooms" && request.method === "POST") {
-      const body = await this.body(request);
-      if (!body || !validConfig(body.config)) return json({ error: "تنظیمات اتاق معتبر نیست." }, 400, cors);
-      const playerId = crypto.randomUUID();
-      const room = this.makeRoom(body.config, [{ id: playerId, side: 0 }], "private");
+      const data = await body();
+      if (!data || !validConfig(data.config)) return json({ error: "تنظیمات اتاق معتبر نیست." }, 400, cors);
+      const playerId = crypto.randomUUID(), room = this.makeRoom(data.config, [{ id: playerId, side: 0 }], "private");
       await this.persist();
       return json({ status: "created", roomCode: room.code, playerId, side: 0, room: publicRoom(room) }, 201, cors);
     }
@@ -102,11 +129,8 @@ export class DozHub {
       const room = this.rooms.get(join[1]);
       if (!room) return json({ error: "اتاق پیدا نشد." }, 404, cors);
       if (room.players.length >= 2 || room.status !== "waiting") return json({ error: "این اتاق ظرفیت ندارد." }, 409, cors);
-      const playerId = crypto.randomUUID();
-      room.players.push({ id: playerId, side: 1 });
-      room.status = "ready";
-      room.updatedAt = now();
-      await this.persist();
+      const playerId = crypto.randomUUID(); room.players.push({ id: playerId, side: 1 });
+      room.status = "ready"; room.updatedAt = now(); await this.persist();
       this.broadcast(room.code, { type: "room_ready", room: publicRoom(room) });
       return json({ status: "joined", roomCode: room.code, playerId, side: 1, room: publicRoom(room) }, 200, cors);
     }
@@ -119,80 +143,161 @@ export class DozHub {
 
     const ws = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/ws$/);
     if (ws && request.headers.get("Upgrade") === "websocket") {
-      const room = this.rooms.get(ws[1]);
-      const playerId = url.searchParams.get("playerId");
+      const room = this.rooms.get(ws[1]), playerId = url.searchParams.get("playerId");
       const player = room?.players.find(p => p.id === playerId);
       if (!room || !player) return json({ error: "اتاق یا بازیکن معتبر نیست." }, 403, cors);
-      const pair = new WebSocketPair();
-      const client = pair[0], server = pair[1];
+      const pair = new WebSocketPair(), client = pair[0], server = pair[1];
       server.serializeAttachment({ roomCode: room.code, playerId, side: player.side });
       this.ctx.acceptWebSocket(server, [room.code, playerId]);
-      server.send(JSON.stringify({ type: "connected", room: publicRoom(room), side: player.side }));
+      server.send(JSON.stringify({ type: "connected", room: publicRoom(room), side: player.side, game: publicGame(room) }));
       this.broadcast(room.code, { type: "player_connected", side: player.side }, server);
       return new Response(null, { status: 101, webSocket: client });
     }
-
     return json({ error: "مسیر API پیدا نشد." }, 404, cors);
+  }
+
+  async authenticate(request) {
+    const header = request.headers.get("Authorization") || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!token || token.length > 200) return null;
+    const hash = await sha256(token);
+    for (const account of this.accounts.values()) {
+      if (account.sessionHash === hash && account.sessionExpiresAt > now()) return account;
+    }
+    return null;
+  }
+
+  async issueSession(account) {
+    const token = b64(crypto.getRandomValues(new Uint8Array(32))) + "." + crypto.randomUUID();
+    account.sessionHash = await sha256(token);
+    account.sessionExpiresAt = now() + 30 * 24 * 60 * 60 * 1000;
+    return token;
   }
 
   async webSocketMessage(socket, message) {
     const meta = socket.deserializeAttachment();
     if (!meta) return socket.close(1008, "invalid session");
-    let data;
-    try { data = JSON.parse(message); } catch { return socket.send(JSON.stringify({ type: "error", message: "پیام نامعتبر است." })); }
-    const room = this.rooms.get(meta.roomCode);
-    if (!room || !room.players.some(p => p.id === meta.playerId)) return socket.close(1008, "room not found");
+    let data; try { data = JSON.parse(message); } catch { return socket.send(JSON.stringify({ type: "error", message: "پیام نامعتبر است." })); }
+    const room = this.rooms.get(meta.roomCode), player = room?.players.find(p => p.id === meta.playerId);
+    if (!room || !player) return socket.close(1008, "room not found");
     if (data.type === "ping") return socket.send(JSON.stringify({ type: "pong", at: now() }));
-    if (data.type !== "game_action") return socket.send(JSON.stringify({ type: "error", message: "نوع پیام پشتیبانی نمی‌شود." }));
-    if (!data.action || typeof data.action !== "object" || JSON.stringify(data).length > 4000) {
-      return socket.send(JSON.stringify({ type: "error", message: "حرکت نامعتبر است." }));
+    if (data.type !== "game_action" || !data.action || typeof data.action !== "object" || JSON.stringify(data).length > 4000)
+      return socket.send(JSON.stringify({ type: "error", message: "درخواست حرکت نامعتبر است." }));
+    if (room.status !== "playing") return socket.send(JSON.stringify({ type: "error", message: "مسابقه هنوز شروع نشده یا پایان یافته است." }));
+    const action = data.action, side = player.side;
+    if (side !== room.game.turn) return socket.send(JSON.stringify({ type: "error", message: "اکنون نوبت تو نیست." }));
+    const board = room.game.board, graph = makeGraph(room.config);
+    if (room.game.phase === "placing") {
+      if (action.type !== "place" || !Number.isInteger(action.index) || action.index < 0 || action.index >= board.length || board[action.index] !== null)
+        return socket.send(JSON.stringify({ type: "error", message: "جای‌گذاری مهره معتبر نیست." }));
+      board[action.index] = side; room.game.placed[side]++;
+      if (room.game.placed[0] === 3 && room.game.placed[1] === 3) room.game.phase = "moving";
+      else room.game.turn = 1 - side;
+    } else {
+      if (action.type !== "move" || !Number.isInteger(action.from) || !Number.isInteger(action.to) ||
+          action.from < 0 || action.to < 0 || action.from >= board.length || action.to >= board.length ||
+          board[action.from] !== side || board[action.to] !== null ||
+          !graph.edges.some(edge => edge.includes(action.from) && edge.includes(action.to))) {
+        return socket.send(JSON.stringify({ type: "error", message: "حرکت باید از مهره خودت به نقطه خالیِ متصل با خط باشد." }));
+      }
+      board[action.from] = null; board[action.to] = side;
     }
-    // This transport layer deliberately does not award scores or accept client-declared wins.
-    // Full board-rule validation is added before enabling ranked matches.
-    this.broadcast(meta.roomCode, { type: "opponent_action", from: meta.playerId, action: data.action }, socket);
+    room.game.moves++; room.updatedAt = now();
+    const won = hasWinningLine(board, side, graph.points, room.config.mode);
+    if (won) {
+      room.game.score[side]++; room.game.lastWinner = side;
+      const target = Math.floor(room.config.rounds / 2) + 1;
+      if (room.game.score[side] >= target || room.game.round >= room.config.rounds) room.status = "finished";
+      else {
+        room.game.round++; room.game.board = Array(board.length).fill(null); room.game.placed = [0,0];
+        room.game.phase = "placing"; room.game.turn = room.game.round % 2 === 0 ? 1 : 0;
+      }
+    } else room.game.turn = 1 - side;
+    await this.persist();
+    this.broadcast(room.code, { type: "game_state", game: publicGame(room), lastAction: { side, action }, roundWinner: won ? side : null });
   }
 
   webSocketClose(socket) {
     const meta = socket.deserializeAttachment();
     if (meta) this.broadcast(meta.roomCode, { type: "player_disconnected", playerId: meta.playerId });
   }
-
   webSocketError(socket) { this.webSocketClose(socket); }
-
-  body(request) { return request.json().catch(() => null); }
-
-  makeRoom(config, players, kind) {
-    let roomCode;
-    do { roomCode = code(); } while (this.rooms.has(roomCode));
-    const room = { code: roomCode, config, players, kind, status: players.length === 2 ? "ready" : "waiting", createdAt: now(), updatedAt: now() };
-    this.rooms.set(roomCode, room);
-    return room;
-  }
-
   async persist() {
     await this.ctx.storage.put("queue", this.queue);
     await this.ctx.storage.put("rooms", [...this.rooms.entries()]);
     await this.ctx.storage.put("matches", [...this.matches.entries()]);
+    await this.ctx.storage.put("accounts", [...this.accounts.entries()]);
+    await this.ctx.storage.put("usernames", [...this.usernames.entries()]);
+    await this.ctx.storage.put("sessions", [...this.sessions.entries()]);
   }
-
+  makeRoom(config, players, kind) {
+    let roomCode; do { roomCode = code(); } while (this.rooms.has(roomCode));
+    const room = { code: roomCode, config, players, kind, status: players.length === 2 ? "playing" : "waiting",
+      game: { round: 1, turn: 0, phase: "placing", board: Array(Number(config.size)).fill(null),
+        placed: [0,0], score: [0,0], moves: 0 }, createdAt: now(), updatedAt: now() };
+    this.rooms.set(roomCode, room); return room;
+  }
   broadcast(roomCode, payload, except) {
-    for (const socket of this.ctx.getWebSockets(roomCode)) {
+    for (const socket of this.ctx.getWebSockets(roomCode))
       if (socket !== except && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(payload));
+  }
+}
+
+function normalizeUsername(value) { return typeof value === "string" ? value.trim().toLowerCase() : ""; }
+function validUsername(value) { return /^[a-z0-9_]{3,20}$/.test(value); }
+function validPassword(value) { return typeof value === "string" && value.length >= 10 && value.length <= 128; }
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 310000, hash: "SHA-256" }, key, 256));
+}
+async function verifyPassword(password, account) {
+  try {
+    const actual = await passwordHash(password, unb64(account.salt)), expected = unb64(account.passwordHash);
+    if (actual.length !== expected.length) return false;
+    let diff = 0; for (let i=0;i<actual.length;i++) diff |= actual[i] ^ expected[i];
+    return diff === 0;
+  } catch { return false; }
+}
+async function sha256(value) { return b64(await crypto.subtle.digest("SHA-256", enc.encode(value))); }
+function publicAccount(a) { return { id: a.id, username: a.username, createdAt: a.createdAt }; }
+function validConfig(c) {
+  return !!c && [9,17].includes(Number(c.size)) && ["simple","classic","advanced"].includes(c.mode) &&
+    [3,5,7].includes(Number(c.rounds)) && [0,60,120,180].includes(Number(c.time));
+}
+function sameConfig(a,b) {
+  return Number(a.size)===Number(b.size) && a.mode===b.mode && Number(a.rounds)===Number(b.rounds) && Number(a.time)===Number(b.time);
+}
+function makeGraph(config) {
+  const points = Number(config.size)===9
+    ? [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]]
+    : [[0,0],[2,0],[4,0],[1,1],[2,1],[3,1],[0,2],[1,2],[2,2],[3,2],[4,2],[1,3],[2,3],[3,3],[0,4],[2,4],[4,4]];
+  const idx = new Map(points.map((p,i)=>[p.join(","),i])), edges=[];
+  points.forEach(([x,y],i)=>{
+    const next=[[x+1,y],[x,y+1]];
+    if(config.mode!=="simple") next.push([x+1,y+1],[x-1,y+1]);
+    if(config.mode==="advanced") next.push([x+2,y],[x,y+2],[x+2,y+2],[x-2,y+2]);
+    for(const q of next){const j=idx.get(q.join(","));if(j!==undefined&&i<j)edges.push([i,j]);}
+  });
+  return {points,edges};
+}
+function hasWinningLine(board, side, points, mode) {
+  const set = new Set(points.map((p,i)=>[p.join(","),i]));
+  const dirs = mode==="simple" ? [[1,0],[0,1]] : [[1,0],[0,1],[1,1],[-1,1]];
+  for(let i=0;i<points.length;i++){
+    const [x,y]=points[i];
+    for(const [dx,dy] of dirs){
+      const a=set.get(x+","+y), b=set.get((x+dx)+","+(y+dy)), c=set.get((x+2*dx)+","+(y+2*dy));
+      if(a!==undefined&&b!==undefined&&c!==undefined&&board[a]===side&&board[b]===side&&board[c]===side)return true;
     }
   }
+  return false;
 }
-
-function validConfig(c) {
-  return !!c && [9, 17].includes(Number(c.size)) &&
-    ["simple", "classic", "advanced"].includes(c.mode) &&
-    [3, 5, 7].includes(Number(c.rounds)) &&
-    [0, 60, 120, 180].includes(Number(c.time));
-}
-function sameConfig(a, b) {
-  return Number(a.size) === Number(b.size) && a.mode === b.mode &&
-    Number(a.rounds) === Number(b.rounds) && Number(a.time) === Number(b.time);
+function publicGame(room) {
+  return { round:room.game.round,turn:room.game.turn,phase:room.game.phase,board:room.game.board,
+    placed:room.game.placed,score:room.game.score,moves:room.game.moves,lastWinner:room.game.lastWinner||null,
+    status:room.status,config:room.config };
 }
 function publicRoom(room) {
-  return { code: room.code, config: room.config, kind: room.kind, status: room.status,
-    players: room.players.map(p => ({ side: p.side })), createdAt: room.createdAt };
+  return { code:room.code,config:room.config,kind:room.kind,status:room.status,
+    players:room.players.map(p=>({side:p.side})),createdAt:room.createdAt,game:publicGame(room) };
 }
