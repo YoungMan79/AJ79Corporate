@@ -67,24 +67,42 @@ export class DozHub {
     }
 
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
-      const data = await body();
-      const username = normalizeUsername(data?.username), password = data?.password;
-      const profile = validateProfile(data);
-      if (!validUsername(username) || !validPassword(password) || !profile.ok)
-        return json({ error: profile.error || "نام کاربری باید ۳ تا ۲۰ حرف یا عدد انگلیسی و رمز عبور حداقل ۱۰ نویسه باشد." }, 400, cors);
-      if (this.usernames.has(username)) return json({ error: "این نام کاربری قبلاً ثبت شده است." }, 409, cors);
-      for (const existing of this.accounts.values()) {
-        if (existing.email?.toLowerCase() === profile.email.toLowerCase()) return json({ error: "این ایمیل قبلاً ثبت شده است." }, 409, cors);
-        if (existing.phone === profile.phone) return json({ error: "این شماره همراه قبلاً ثبت شده است." }, 409, cors);
+      const startedAt = now();
+      let phase = "read_request";
+      const mark = (next) => {
+        phase = next;
+        console.log("AJ79 register phase", JSON.stringify({ phase, elapsedMs: now() - startedAt }));
+      };
+      try {
+        const data = await body();
+        mark("validate_input");
+        const username = normalizeUsername(data?.username), password = data?.password;
+        const profile = validateProfile(data);
+        if (!validUsername(username) || !validPassword(password) || !profile.ok)
+          return json({ error: profile.error || "نام کاربری باید ۳ تا ۲۰ حرف یا عدد انگلیسی و رمز عبور حداقل ۱۰ نویسه باشد." }, 400, cors);
+        if (this.usernames.has(username)) return json({ error: "این نام کاربری قبلاً ثبت شده است." }, 409, cors);
+        for (const existing of this.accounts.values()) {
+          if (existing.email?.toLowerCase() === profile.email.toLowerCase()) return json({ error: "این ایمیل قبلاً ثبت شده است." }, 409, cors);
+          if (existing.phone === profile.phone) return json({ error: "این شماره همراه قبلاً ثبت شده است." }, 409, cors);
+        }
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        mark("password_hash_start");
+        const hash = await passwordHash(password, salt);
+        mark("password_hash_done");
+        const id = crypto.randomUUID();
+        const account = { id, username, ...profile.value, salt: b64(salt), passwordHash: b64(hash), createdAt: now(), sessionHash: null, sessionExpiresAt: 0 };
+        this.accounts.set(id, account); this.usernames.set(username, id);
+        mark("session_start");
+        const token = await this.issueSession(account);
+        mark("session_done");
+        await this.persist();
+        mark("storage_persist_done");
+        console.log("AJ79 register completed", JSON.stringify({ elapsedMs: now() - startedAt }));
+        return json({ status: "registered", account: publicAccount(account), token, expiresAt: account.sessionExpiresAt }, 201, cors);
+      } catch (error) {
+        console.error("AJ79 register failed", JSON.stringify({ phase, elapsedMs: now() - startedAt, message: String(error?.message || error), stack: String(error?.stack || "") }));
+        return json({ error: "ثبت‌نام در مرحله «" + phase + "» با خطای سرور مواجه شد. لطفاً گزارش خطا بررسی شود.", code: "REGISTER_PHASE_FAILED", phase }, 500, cors);
       }
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const hash = await passwordHash(password, salt);
-      const id = crypto.randomUUID();
-      const account = { id, username, ...profile.value, salt: b64(salt), passwordHash: b64(hash), createdAt: now(), sessionHash: null, sessionExpiresAt: 0 };
-      this.accounts.set(id, account); this.usernames.set(username, id);
-      const token = await this.issueSession(account);
-      await this.persist();
-      return json({ status: "registered", account: publicAccount(account), token, expiresAt: account.sessionExpiresAt }, 201, cors);
     }
 
     if (url.pathname === "/api/auth/login" && request.method === "POST") {
