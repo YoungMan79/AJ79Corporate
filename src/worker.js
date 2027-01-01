@@ -130,7 +130,7 @@ export class DozHub {
       if (!room) return json({ error: "اتاق پیدا نشد." }, 404, cors);
       if (room.players.length >= 2 || room.status !== "waiting") return json({ error: "این اتاق ظرفیت ندارد." }, 409, cors);
       const playerId = crypto.randomUUID(); room.players.push({ id: playerId, side: 1 });
-      room.status = "ready"; room.updatedAt = now(); await this.persist();
+      room.status = "playing"; room.updatedAt = now(); await this.persist();
       this.broadcast(room.code, { type: "room_ready", room: publicRoom(room) });
       return json({ status: "joined", roomCode: room.code, playerId, side: 1, room: publicRoom(room) }, 200, cors);
     }
@@ -281,23 +281,19 @@ function makeGraph(config) {
   return {points,edges};
 }
 function hasWinningLine(board, side, points, mode) {
-  const set = new Set(points.map((p,i)=>[p.join(","),i]));
-  const dirs = mode==="simple" ? [[1,0],[0,1]] : [[1,0],[0,1],[1,1],[-1,1]];
-  for(let i=0;i<points.length;i++){
-    const [x,y]=points[i];
-    for(const [dx,dy] of dirs){
-      const a=set.get(x+","+y), b=set.get((x+dx)+","+(y+dy)), c=set.get((x+2*dx)+","+(y+2*dy));
-      if(a!==undefined&&b!==undefined&&c!==undefined&&board[a]===side&&board[b]===side&&board[c]===side)return true;
-    }
+  const graph = makeGraph({ size: points.length, mode });
+  const connected = new Set(graph.edges.map(([a,b])=>a+":"+b));
+  const hasEdge = (a,b)=>connected.has(Math.min(a,b)+":"+Math.max(a,b));
+  for(let a=0;a<points.length;a++) for(let b=a+1;b<points.length;b++) for(let c=b+1;c<points.length;c++) {
+    if(board[a]!==side||board[b]!==side||board[c]!==side) continue;
+    const p=points[a], q=points[b], r=points[c];
+    const cross=(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
+    if(cross!==0) continue;
+    const ordered=[a,b,c].sort((i,j)=>{
+      const dx=points[j][0]-points[i][0],dy=points[j][1]-points[i][1];
+      return Math.abs(dx)>=Math.abs(dy)?dx:dy;
+    });
+    if(hasEdge(ordered[0],ordered[1])&&hasEdge(ordered[1],ordered[2])) return true;
   }
   return false;
-}
-function publicGame(room) {
-  return { round:room.game.round,turn:room.game.turn,phase:room.game.phase,board:room.game.board,
-    placed:room.game.placed,score:room.game.score,moves:room.game.moves,lastWinner:room.game.lastWinner||null,
-    status:room.status,config:room.config };
-}
-function publicRoom(room) {
-  return { code:room.code,config:room.config,kind:room.kind,status:room.status,
-    players:room.players.map(p=>({side:p.side})),createdAt:room.createdAt,game:publicGame(room) };
 }
