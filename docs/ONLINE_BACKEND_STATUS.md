@@ -12,10 +12,16 @@
 - Private room becomes active when its second player joins.
 - Matchmaking and private room transport endpoints remain available.
 
+## New in the latest iteration
+- Per-player match clocks are now stored and decremented server-side for timed matches (1/2/3 minutes per player).
+- Durable Object alarm enforces timeout and awards the match to the opponent; the shared alarm schedules the earliest deadline across active rooms.
+- A player can resign, which immediately ends the match as a loss; the live board displays both countdowns and a confirmation prompt.
+- The public room/game serializer now includes the authoritative config, status, clock and winner fields expected by the live client.
+
 ## Not yet production-ready
 - The online section now has a separate live board that sends placement/movement actions and renders authoritative `game_state` updates. The original local demo board remains available separately; the full experience still needs unified match flow and end-of-match screens.
 - The 17-point graph has a provisional connected-neighbor implementation, including sparse horizontal/vertical rows. The advanced graph and all six variants must still be checked against the user's exact reference diagrams before ranked play.
-- Per-player clocks, server-enforced timeout, reconnect grace period, resignation, fair hidden first-player selection, match settlement and full match history are not complete.
+- Reconnect grace period and fair hidden first-player selection are not complete. Match settlement, persistent match history and full results/replay screens are still pending.
 - No D1 database migration, password reset, username recovery/change, account deletion, rate limiting, abuse monitoring or admin console yet.
 - Sessions currently expire after 30 days. Users should explicitly log out before moving to another device. A lost-device recovery flow is not yet implemented.
 - Matchmaking queue cleanup and stale room expiry still need scheduled handling.
