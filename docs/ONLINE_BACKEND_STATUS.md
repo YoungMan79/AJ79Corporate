@@ -13,8 +13,8 @@
 - Matchmaking and private room transport endpoints remain available.
 
 ## Not yet production-ready
-- The browser's existing local board is not yet replaced by a fully synchronized online board UI. The server-side authoritative action engine exists, but the visual board still needs to be wired to send actions and render `game_state` events.
-- The 17-point advanced graph is still a provisional interpretation; it must be checked against the user's exact reference diagrams before ranked play.
+- The online section now has a separate live board that sends placement/movement actions and renders authoritative `game_state` updates. The original local demo board remains available separately; the full experience still needs unified match flow and end-of-match screens.
+- The 17-point advanced graph is still a provisional interpretation; it must be checked against the user's exact reference diagrams before ranked play. The live board currently mirrors this provisional graph.
 - Per-player clocks, server-enforced timeout, reconnect grace period, resignation, fair hidden first-player selection, match settlement and full match history are not complete.
 - No D1 database migration, password reset, username recovery/change, account deletion, rate limiting, abuse monitoring or admin console yet.
 - Sessions currently expire after 30 days. Users should explicitly log out before moving to another device. A lost-device recovery flow is not yet implemented.
