@@ -271,13 +271,22 @@ function makeGraph(config) {
   const points = Number(config.size)===9
     ? [[0,0],[1,0],[2,0],[0,1],[1,1],[2,1],[0,2],[1,2],[2,2]]
     : [[0,0],[2,0],[4,0],[1,1],[2,1],[3,1],[0,2],[1,2],[2,2],[3,2],[4,2],[1,3],[2,3],[3,3],[0,4],[2,4],[4,4]];
-  const idx = new Map(points.map((p,i)=>[p.join(","),i])), edges=[];
-  points.forEach(([x,y],i)=>{
-    const next=[[x+1,y],[x,y+1]];
-    if(config.mode!=="simple") next.push([x+1,y+1],[x-1,y+1]);
-    if(config.mode==="advanced") next.push([x+2,y],[x,y+2],[x+2,y+2],[x-2,y+2]);
-    for(const q of next){const j=idx.get(q.join(","));if(j!==undefined&&i<j)edges.push([i,j]);}
-  });
+  const edges=[];
+  for(let i=0;i<points.length;i++) for(let j=i+1;j<points.length;j++) {
+    const dx=Math.abs(points[i][0]-points[j][0]),dy=Math.abs(points[i][1]-points[j][1]);
+    let allowed=(dx===0||dy===0);
+    if(config.mode!=="simple"&&dx===dy&&dx>0) allowed=true;
+    if(config.mode==="simple"&&dx>0&&dy>0) allowed=false;
+    if(config.mode!=="advanced"&&dx>1&&dy>1) allowed=false;
+    if(config.mode==="advanced"&&dx>2&&dy>2) allowed=false;
+    if(!allowed) continue;
+    const mx=(points[i][0]+points[j][0])/2,my=(points[i][1]+points[j][1])/2;
+    const hasMiddle=points.some((p,k)=>k!==i&&k!==j&&p[0]===mx&&p[1]===my);
+    if(hasMiddle) continue;
+    if((dx===0||dy===0)&&Math.max(dx,dy)>2) continue;
+    if(dx===dy&&dx>2) continue;
+    edges.push([i,j]);
+  }
   return {points,edges};
 }
 function hasWinningLine(board, side, points, mode) {
