@@ -289,10 +289,8 @@ function hasWinningLine(board, side, points, mode) {
     const p=points[a], q=points[b], r=points[c];
     const cross=(q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);
     if(cross!==0) continue;
-    const ordered=[a,b,c].sort((i,j)=>{
-      const dx=points[j][0]-points[i][0],dy=points[j][1]-points[i][1];
-      return Math.abs(dx)>=Math.abs(dy)?dx:dy;
-    });
+    const dx=q[0]-p[0], dy=q[1]-p[1];
+    const ordered=[a,b,c].sort((i,j)=>(points[i][0]-p[0])*dx+(points[i][1]-p[1])*dy-((points[j][0]-p[0])*dx+(points[j][1]-p[1])*dy));
     if(hasEdge(ordered[0],ordered[1])&&hasEdge(ordered[1],ordered[2])) return true;
   }
   return false;
