@@ -133,7 +133,7 @@ export class DozHub {
       if (!account) return json({ error: "نشست معتبر نیست." }, 401, cors);
       const playerId = url.searchParams.get("playerId"), queued = this.queue.find(x => x.playerId === playerId), matched = this.matches.get(playerId);
       if ((queued && queued.accountId !== account.id) || (matched && matched.accountId !== account.id)) return json({ error: "این شناسه متعلق به حساب تو نیست." }, 403, cors);
-      if (matched) return json({ status: "matched", ...matched }, 200, cors);
+      if (matched) return json({ status: "matched", roomCode: matched.roomCode, side: matched.side }, 200, cors);
       const index = this.queue.findIndex(x => x.playerId === playerId);
       return index < 0 ? json({ status: "not_queued" }, 200, cors) :
         json({ status: "queued", position: index + 1, waitingSeconds: Math.floor((now() - this.queue[index].joinedAt) / 1000) }, 200, cors);
