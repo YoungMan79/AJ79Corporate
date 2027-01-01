@@ -189,7 +189,7 @@ export class DozHub {
       const player = room?.players.find(p => p.accountId === account.id && p.id === data?.playerId);
       if (!room || !player) return json({ error: "بازیکن این اتاق متعلق به حساب تو نیست." }, 403, cors);
       const ticket = b64(crypto.getRandomValues(new Uint8Array(32))) + "." + crypto.randomUUID();
-      this.wsTickets.set(await sha256(ticket), { accountId: account.id, roomCode: room.code, playerId: player.id, expiresAt: now() + 60_000 });
+      this.wsTickets.set(await sha256(ticket), { accountId: account.id, sessionHash: account.sessionHash, roomCode: room.code, playerId: player.id, expiresAt: now() + 60_000 });
       await this.persist();
       return json({ ticket, expiresAt: now() + 60_000 }, 200, cors);
     }
@@ -203,7 +203,7 @@ export class DozHub {
       if (!room || !player || ticketData.roomCode !== room.code || ticketData.expiresAt < now()) { await this.persist(); return json({ error: "مجوز اتصال معتبر نیست؛ دوباره تلاش کن." }, 403, cors); }
       await this.persist();
       const pair = new WebSocketPair(), client = pair[0], server = pair[1];
-      server.serializeAttachment({ roomCode: room.code, playerId, side: player.side });
+      server.serializeAttachment({ roomCode: room.code, playerId, accountId: ticketData.accountId, sessionHash: ticketData.sessionHash, side: player.side });
       this.ctx.acceptWebSocket(server, [room.code, playerId]);
       server.send(JSON.stringify({ type: "connected", room: publicRoom(room), side: player.side, game: publicGame(room) }));
       this.broadcast(room.code, { type: "player_connected", side: player.side }, server);
@@ -235,7 +235,9 @@ export class DozHub {
     if (!meta) return socket.close(1008, "invalid session");
     let data; try { data = JSON.parse(message); } catch { return socket.send(JSON.stringify({ type: "error", message: "پیام نامعتبر است." })); }
     const room = this.rooms.get(meta.roomCode), player = room?.players.find(p => p.id === meta.playerId);
+    const account = this.accounts.get(meta.accountId);
     if (!room || !player) return socket.close(1008, "room not found");
+    if (!account || account.sessionHash !== meta.sessionHash || account.sessionExpiresAt <= now()) return socket.close(1008, "account session expired");
     if (data.type === "ping") return socket.send(JSON.stringify({ type: "pong", at: now() }));
     if (data.type !== "game_action" || !data.action || typeof data.action !== "object" || JSON.stringify(data).length > 4000)
       return socket.send(JSON.stringify({ type: "error", message: "درخواست حرکت نامعتبر است." }));
