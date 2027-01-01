@@ -130,7 +130,10 @@ export class DozHub {
       if (!room) return json({ error: "اتاق پیدا نشد." }, 404, cors);
       if (room.players.length >= 2 || room.status !== "waiting") return json({ error: "این اتاق ظرفیت ندارد." }, 409, cors);
       const playerId = crypto.randomUUID(); room.players.push({ id: playerId, side: 1 });
-      room.status = "playing"; room.updatedAt = now(); await this.persist();
+      room.status = "playing"; room.updatedAt = now();
+      room.game.turnStartedAt = now();
+      if (room.config.time > 0) await this.ctx.storage.setAlarm(now() + room.game.clocks[room.game.turn]);
+      await this.persist();
       this.broadcast(room.code, { type: "room_ready", room: publicRoom(room) });
       return json({ status: "joined", roomCode: room.code, playerId, side: 1, room: publicRoom(room) }, 200, cors);
     }
@@ -185,6 +188,20 @@ export class DozHub {
       return socket.send(JSON.stringify({ type: "error", message: "درخواست حرکت نامعتبر است." }));
     if (room.status !== "playing") return socket.send(JSON.stringify({ type: "error", message: "مسابقه هنوز شروع نشده یا پایان یافته است." }));
     const action = data.action, side = player.side;
+    if (action.type === "resign") {
+      room.status = "finished"; room.game.winner = 1 - side; room.game.finishedReason = "resignation";
+      room.game.turnStartedAt = null; await this.ctx.storage.deleteAlarm(); await this.persist();
+      this.broadcast(room.code, { type: "game_state", game: publicGame(room), finishedReason: "resignation" }); return;
+    }
+    if (room.config.time > 0 && room.game.turnStartedAt) {
+      const elapsed = now() - room.game.turnStartedAt;
+      room.game.clocks[side] = Math.max(0, room.game.clocks[side] - elapsed);
+      if (room.game.clocks[side] <= 0) {
+        room.status = "finished"; room.game.winner = 1 - side; room.game.finishedReason = "timeout";
+        room.game.turnStartedAt = null; await this.ctx.storage.deleteAlarm(); await this.persist();
+        this.broadcast(room.code, { type: "game_state", game: publicGame(room), finishedReason: "timeout" }); return;
+      }
+    }
     if (side !== room.game.turn) return socket.send(JSON.stringify({ type: "error", message: "اکنون نوبت تو نیست." }));
     const board = room.game.board, graph = makeGraph(room.config);
     if (room.game.phase === "placing") {
@@ -207,14 +224,41 @@ export class DozHub {
     if (won) {
       room.game.score[side]++; room.game.lastWinner = side;
       const target = Math.floor(room.config.rounds / 2) + 1;
-      if (room.game.score[side] >= target || room.game.round >= room.config.rounds) room.status = "finished";
+      if (room.game.score[side] >= target || room.game.round >= room.config.rounds) {
+        room.status = "finished"; room.game.winner = side; room.game.finishedReason = "score";
+      }
       else {
         room.game.round++; room.game.board = Array(board.length).fill(null); room.game.placed = [0,0];
         room.game.phase = "placing"; room.game.turn = room.game.round % 2 === 0 ? 1 : 0;
       }
     } else room.game.turn = 1 - side;
+    room.game.turnStartedAt = room.status === "playing" ? now() : null;
+    if (room.status === "playing" && room.config.time > 0)
+      await this.ctx.storage.setAlarm(now() + room.game.clocks[room.game.turn]);
+    else if (room.status === "finished") await this.ctx.storage.deleteAlarm();
     await this.persist();
     this.broadcast(room.code, { type: "game_state", game: publicGame(room), lastAction: { side, action }, roundWinner: won ? side : null });
+  }
+
+  async alarm() {
+    await this.ready;
+    const current = [...this.rooms.values()].find(r => r.status === "playing" && r.config.time > 0 && r.game.turnStartedAt);
+    if (!current) return;
+    const side = current.game.turn;
+    const elapsed = now() - current.game.turnStartedAt;
+    const remaining = current.game.clocks[side] - elapsed;
+    if (remaining > 0) {
+      await this.ctx.storage.setAlarm(now() + remaining);
+      return;
+    }
+    current.game.clocks[side] = 0;
+    current.game.winner = 1 - side;
+    current.game.finishedReason = "timeout";
+    current.game.turnStartedAt = null;
+    current.status = "finished";
+    current.updatedAt = now();
+    await this.persist();
+    this.broadcast(current.code, { type: "game_state", game: publicGame(current), finishedReason: "timeout" });
   }
 
   webSocketClose(socket) {
@@ -234,7 +278,8 @@ export class DozHub {
     let roomCode; do { roomCode = code(); } while (this.rooms.has(roomCode));
     const room = { code: roomCode, config, players, kind, status: players.length === 2 ? "playing" : "waiting",
       game: { round: 1, turn: 0, phase: "placing", board: Array(Number(config.size)).fill(null),
-        placed: [0,0], score: [0,0], moves: 0 }, createdAt: now(), updatedAt: now() };
+        placed: [0,0], score: [0,0], moves: 0, clocks: [Number(config.time) * 1000, Number(config.time) * 1000],
+        turnStartedAt: players.length === 2 ? now() : null, winner: null, finishedReason: null }, createdAt: now(), updatedAt: now() };
     this.rooms.set(roomCode, room); return room;
   }
   broadcast(roomCode, payload, except) {
@@ -303,4 +348,12 @@ function hasWinningLine(board, side, points, mode) {
     if(hasEdge(ordered[0],ordered[1])&&hasEdge(ordered[1],ordered[2])) return true;
   }
   return false;
+}
+
+function publicGame(room) {
+  return { ...room.game, config: room.config, status: room.status };
+}
+function publicRoom(room) {
+  return { code: room.code, config: room.config, players: room.players, kind: room.kind,
+    status: room.status, game: publicGame(room), createdAt: room.createdAt, updatedAt: room.updatedAt };
 }
