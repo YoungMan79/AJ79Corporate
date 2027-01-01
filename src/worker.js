@@ -94,7 +94,7 @@ export class DozHub {
       const avatar = typeof data?.avatar === "string" ? data.avatar : account.avatar;
       if (name.length < 2 || name.length > 40) return json({ error: "اسم باید بین ۲ تا ۴۰ نویسه باشد." }, 400, cors);
       if (bio.length > 240) return json({ error: "بیوگرافی حداکثر ۲۴۰ نویسه است." }, 400, cors);
-      if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image\\/(png|jpeg|webp);base64,/.test(avatar)))
+      if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image[/](png|jpeg|webp);base64,/.test(avatar)))
         return json({ error: "تصویر باید PNG، JPG یا WebP و حداکثر ۲۰۰ کیلوبایت باشد." }, 400, cors);
       account.name = name; account.bio = bio; account.avatar = avatar;
       await this.persist();
