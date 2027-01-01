@@ -12,11 +12,24 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders(request) });
-      if (url.pathname === "/api/health" && request.method === "GET") {
-        return json({ ok: true, service: "AJ79 Doz", stage: "authoritative-game-and-account-foundation", timestamp: now() }, 200, corsHeaders(request));
-      }
       const id = env.DOZ_HUB.idFromName("global-matchmaking");
-      return env.DOZ_HUB.get(id).fetch(request);
+      const hub = env.DOZ_HUB.get(id);
+      if (url.pathname === "/api/health" && request.method === "GET") {
+        try {
+          const probe = await hub.fetch(new Request(new URL("/api/internal/health", request.url), { headers: request.headers }));
+          const details = await probe.json();
+          return json({ ok: probe.ok, service: "AJ79 Doz", worker: "ready", durableObject: details, timestamp: now() }, probe.ok ? 200 : 503, corsHeaders(request));
+        } catch (error) {
+          console.error("AJ79 health probe failed", error);
+          return json({ ok: false, service: "AJ79 Doz", worker: "ready", durableObject: "unavailable", timestamp: now() }, 503, corsHeaders(request));
+        }
+      }
+      try {
+        return await hub.fetch(request);
+      } catch (error) {
+        console.error("AJ79 API request failed", url.pathname, error);
+        return json({ error: "سرویس حساب موقتاً پاسخ‌گو نیست. چند لحظه دیگر دوباره تلاش کن.", code: "DOZ_HUB_UNAVAILABLE" }, 503, corsHeaders(request));
+      }
     }
     return env.ASSETS.fetch(request);
   }
@@ -48,6 +61,10 @@ export class DozHub {
     const url = new URL(request.url), cors = corsHeaders(request);
     if (request.method === "OPTIONS") return new Response(null, { headers: cors });
     const body = () => request.json().catch(() => null);
+
+    if (url.pathname === "/api/internal/health" && request.method === "GET") {
+      return json({ ok: true, ready: true, accounts: this.accounts.size, rooms: this.rooms.size, queuedPlayers: this.queue.length }, 200, cors);
+    }
 
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       const data = await body();
