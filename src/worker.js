@@ -32,14 +32,14 @@ export class DozHub {
   constructor(ctx, env) {
     this.ctx = ctx; this.env = env;
     this.queue = []; this.rooms = new Map(); this.matches = new Map();
-    this.accounts = new Map(); this.usernames = new Map(); this.sessions = new Map();
+    this.accounts = new Map(); this.usernames = new Map(); this.sessions = new Map(); this.wsTickets = new Map();
     this.ready = ctx.blockConcurrencyWhile(async () => {
       this.queue = (await ctx.storage.get("queue")) || [];
       this.rooms = new Map((await ctx.storage.get("rooms")) || []);
       this.matches = new Map((await ctx.storage.get("matches")) || []);
       this.accounts = new Map((await ctx.storage.get("accounts")) || []);
       this.usernames = new Map((await ctx.storage.get("usernames")) || []);
-      this.sessions = new Map((await ctx.storage.get("sessions")) || []);
+      this.sessions = new Map((await ctx.storage.get("sessions")) || []); this.wsTickets = new Map((await ctx.storage.get("wsTickets")) || []);
     });
   }
 
@@ -108,15 +108,18 @@ export class DozHub {
     }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "برای ورود به صف ابتدا وارد حساب شو." }, 401, cors);
       const data = await body();
       if (!data || !validConfig(data.config)) return json({ error: "تنظیمات مسابقه معتبر نیست." }, 400, cors);
-      const playerId = crypto.randomUUID(), entry = { playerId, config: data.config, joinedAt: now() };
+      if (this.queue.some(x => x.accountId === account.id)) return json({ error: "این حساب از قبل در صف جست‌وجو است." }, 409, cors);
+      const playerId = crypto.randomUUID(), entry = { playerId, accountId: account.id, identity: publicPlayer(account), config: data.config, joinedAt: now() };
       const opponentIndex = this.queue.findIndex(x => sameConfig(x.config, data.config));
       if (opponentIndex >= 0) {
         const opponent = this.queue.splice(opponentIndex, 1)[0];
-        const room = this.makeRoom(data.config, [{ id: opponent.playerId, side: 0 }, { id: playerId, side: 1 }], "ranked");
-        this.matches.set(opponent.playerId, { roomCode: room.code, side: 0 });
-        this.matches.set(playerId, { roomCode: room.code, side: 1 });
+        const room = this.makeRoom(data.config, [{ id: opponent.playerId, accountId: opponent.accountId, identity: opponent.identity, side: 0 }, { id: playerId, accountId: account.id, identity: publicPlayer(account), side: 1 }], "ranked");
+        this.matches.set(opponent.playerId, { roomCode: room.code, side: 0, accountId: opponent.accountId });
+        this.matches.set(playerId, { roomCode: room.code, side: 1, accountId: account.id });
         await this.scheduleNextAlarm();
         await this.persist();
         return json({ status: "matched", playerId, roomCode: room.code, side: 1 }, 200, cors);
@@ -126,7 +129,10 @@ export class DozHub {
     }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "GET") {
-      const playerId = url.searchParams.get("playerId"), matched = this.matches.get(playerId);
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "نشست معتبر نیست." }, 401, cors);
+      const playerId = url.searchParams.get("playerId"), queued = this.queue.find(x => x.playerId === playerId), matched = this.matches.get(playerId);
+      if ((queued && queued.accountId !== account.id) || (matched && matched.accountId !== account.id)) return json({ error: "این شناسه متعلق به حساب تو نیست." }, 403, cors);
       if (matched) return json({ status: "matched", ...matched }, 200, cors);
       const index = this.queue.findIndex(x => x.playerId === playerId);
       return index < 0 ? json({ status: "not_queued" }, 200, cors) :
@@ -134,25 +140,33 @@ export class DozHub {
     }
 
     if (url.pathname === "/api/matchmaking/queue" && request.method === "DELETE") {
-      const playerId = url.searchParams.get("playerId");
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "نشست معتبر نیست." }, 401, cors);
+      const playerId = url.searchParams.get("playerId"), entry = this.queue.find(x => x.playerId === playerId);
+      if (entry && entry.accountId !== account.id) return json({ error: "این شناسه متعلق به حساب تو نیست." }, 403, cors);
       this.queue = this.queue.filter(x => x.playerId !== playerId);
       await this.persist(); return json({ status: "cancelled" }, 200, cors);
     }
 
     if (url.pathname === "/api/rooms" && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "برای ساخت اتاق ابتدا وارد حساب شو." }, 401, cors);
       const data = await body();
       if (!data || !validConfig(data.config)) return json({ error: "تنظیمات اتاق معتبر نیست." }, 400, cors);
-      const playerId = crypto.randomUUID(), room = this.makeRoom(data.config, [{ id: playerId, side: 0 }], "private");
+      const playerId = crypto.randomUUID(), room = this.makeRoom(data.config, [{ id: playerId, accountId: account.id, identity: publicPlayer(account), side: 0 }], "private");
       await this.persist();
       return json({ status: "created", roomCode: room.code, playerId, side: 0, room: publicRoom(room) }, 201, cors);
     }
 
     const join = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/join$/);
     if (join && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "برای ورود به اتاق ابتدا وارد حساب شو." }, 401, cors);
       const room = this.rooms.get(join[1]);
       if (!room) return json({ error: "اتاق پیدا نشد." }, 404, cors);
+      if (room.players.some(p => p.accountId === account.id)) return json({ error: "این حساب از قبل عضو اتاق است." }, 409, cors);
       if (room.players.length >= 2 || room.status !== "waiting") return json({ error: "این اتاق ظرفیت ندارد." }, 409, cors);
-      const playerId = crypto.randomUUID(); room.players.push({ id: playerId, side: 1 });
+      const playerId = crypto.randomUUID(); room.players.push({ id: playerId, accountId: account.id, identity: publicPlayer(account), side: 1 });
       room.status = "playing"; room.updatedAt = now();
       room.game.turnStartedAt = now();
       await this.scheduleNextAlarm();
@@ -167,11 +181,27 @@ export class DozHub {
       return room ? json({ room: publicRoom(room) }, 200, cors) : json({ error: "اتاق پیدا نشد." }, 404, cors);
     }
 
+    const ticketRoute = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/ticket$/);
+    if (ticketRoute && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "نشست معتبر نیست." }, 401, cors);
+      const data = await body(), room = this.rooms.get(ticketRoute[1]);
+      const player = room?.players.find(p => p.accountId === account.id && p.id === data?.playerId);
+      if (!room || !player) return json({ error: "بازیکن این اتاق متعلق به حساب تو نیست." }, 403, cors);
+      const ticket = b64(crypto.getRandomValues(new Uint8Array(32))) + "." + crypto.randomUUID();
+      this.wsTickets.set(await sha256(ticket), { accountId: account.id, roomCode: room.code, playerId: player.id, expiresAt: now() + 60_000 });
+      await this.persist();
+      return json({ ticket, expiresAt: now() + 60_000 }, 200, cors);
+    }
+
     const ws = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})\/ws$/);
     if (ws && request.headers.get("Upgrade") === "websocket") {
-      const room = this.rooms.get(ws[1]), playerId = url.searchParams.get("playerId");
-      const player = room?.players.find(p => p.id === playerId);
-      if (!room || !player) return json({ error: "اتاق یا بازیکن معتبر نیست." }, 403, cors);
+      const room = this.rooms.get(ws[1]), ticket = url.searchParams.get("ticket");
+      const ticketHash = ticket ? await sha256(ticket) : "", ticketData = this.wsTickets.get(ticketHash);
+      if (ticketData) this.wsTickets.delete(ticketHash);
+      const player = room?.players.find(p => p.id === ticketData?.playerId && p.accountId === ticketData?.accountId);
+      if (!room || !player || ticketData.roomCode !== room.code || ticketData.expiresAt < now()) { await this.persist(); return json({ error: "مجوز اتصال معتبر نیست؛ دوباره تلاش کن." }, 403, cors); }
+      await this.persist();
       const pair = new WebSocketPair(), client = pair[0], server = pair[1];
       server.serializeAttachment({ roomCode: room.code, playerId, side: player.side });
       this.ctx.acceptWebSocket(server, [room.code, playerId]);
@@ -305,6 +335,7 @@ export class DozHub {
     await this.ctx.storage.put("accounts", [...this.accounts.entries()]);
     await this.ctx.storage.put("usernames", [...this.usernames.entries()]);
     await this.ctx.storage.put("sessions", [...this.sessions.entries()]);
+    await this.ctx.storage.put("wsTickets", [...this.wsTickets.entries()]);
   }
   makeRoom(config, players, kind) {
     let roomCode; do { roomCode = code(); } while (this.rooms.has(roomCode));
@@ -351,6 +382,7 @@ async function verifyPassword(password, account) {
 }
 async function sha256(value) { return b64(await crypto.subtle.digest("SHA-256", enc.encode(value))); }
 function publicAccount(a) { return { id: a.id, username: a.username, name: a.name || "", email: a.email || "", phone: a.phone || "", bio: a.bio || "", avatar: a.avatar || "avatar-1", createdAt: a.createdAt }; }
+function publicPlayer(a) { return { accountId: a.id, username: a.username, name: a.name || a.username, avatar: a.avatar || "avatar-1" }; }
 function validConfig(c) {
   return !!c && [9,17].includes(Number(c.size)) && ["simple","classic","advanced"].includes(c.mode) &&
     [3,5,7].includes(Number(c.rounds)) && [0,60,120,180].includes(Number(c.time));
