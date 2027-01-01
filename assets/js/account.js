@@ -23,7 +23,7 @@ screen.innerHTML=`<section class="aj-auth-card"><div class="aj-auth-brand">AJ<sp
 document.body.insertBefore(screen,arena);
 const status=$("aj-auth-status"),login=$("aj-login-form"),register=$("aj-register-form");let selectedPhoto="";
 const say=t=>status.textContent=t;
-const api=async(path,body,token,method="POST")=>{let r;try{r=await fetch(path,{method,headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(e){throw Error("ارتباط با سرور برقرار نشد. اینترنت را بررسی کن و دوباره بزن.")}const raw=await r.text();let d={};try{d=raw?JSON.parse(raw):{}}catch{}if(!r.ok)throw Error(d.error||("خطای سرور ("+r.status+"). لطفاً دوباره تلاش کن."));return d};
+const api=async(path,body,token,method="POST")=>{const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);let r;try{r=await fetch(path,{method,signal:controller.signal,headers:{"content-type":"application/json",...(token?{authorization:"Bearer "+token}:{})},...(body?{body:JSON.stringify(body)}:{})})}catch(e){if(e?.name==="AbortError")throw Error("سرور طی ۲۵ ثانیه پاسخ نداد. درخواست متوقف شد؛ احتمالاً پردازش ثبت‌نام در سرور معطل مانده است.");throw Error("ارتباط با سرور برقرار نشد: "+(e?.message||"خطای شبکه"))}finally{clearTimeout(timer)}const raw=await r.text();let d={};try{d=raw?JSON.parse(raw):{}}catch{}if(!r.ok)throw Error(d.error||("خطای سرور ("+r.status+"). لطفاً دوباره تلاش کن."));return d};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function renderProfile(a){
 const panel=$("profile");if(!panel)return;
