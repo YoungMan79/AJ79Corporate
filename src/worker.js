@@ -95,6 +95,7 @@ export class DozHub {
         const room = this.makeRoom(data.config, [{ id: opponent.playerId, side: 0 }, { id: playerId, side: 1 }], "ranked");
         this.matches.set(opponent.playerId, { roomCode: room.code, side: 0 });
         this.matches.set(playerId, { roomCode: room.code, side: 1 });
+        await this.scheduleNextAlarm();
         await this.persist();
         return json({ status: "matched", playerId, roomCode: room.code, side: 1 }, 200, cors);
       }
