@@ -52,12 +52,18 @@ export class DozHub {
     if (url.pathname === "/api/auth/register" && request.method === "POST") {
       const data = await body();
       const username = normalizeUsername(data?.username), password = data?.password;
-      if (!validUsername(username) || !validPassword(password)) return json({ error: "نام کاربری باید ۳ تا ۲۰ نویسه و رمز عبور حداقل ۱۰ نویسه باشد." }, 400, cors);
+      const profile = validateProfile(data);
+      if (!validUsername(username) || !validPassword(password) || !profile.ok)
+        return json({ error: profile.error || "نام کاربری باید ۳ تا ۲۰ حرف یا عدد انگلیسی و رمز عبور حداقل ۱۰ نویسه باشد." }, 400, cors);
       if (this.usernames.has(username)) return json({ error: "این نام کاربری قبلاً ثبت شده است." }, 409, cors);
+      for (const existing of this.accounts.values()) {
+        if (existing.email?.toLowerCase() === profile.email.toLowerCase()) return json({ error: "این ایمیل قبلاً ثبت شده است." }, 409, cors);
+        if (existing.phone === profile.phone) return json({ error: "این شماره همراه قبلاً ثبت شده است." }, 409, cors);
+      }
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const hash = await passwordHash(password, salt);
       const id = crypto.randomUUID();
-      const account = { id, username, salt: b64(salt), passwordHash: b64(hash), createdAt: now(), sessionHash: null, sessionExpiresAt: 0 };
+      const account = { id, username, ...profile.value, salt: b64(salt), passwordHash: b64(hash), createdAt: now(), sessionHash: null, sessionExpiresAt: 0 };
       this.accounts.set(id, account); this.usernames.set(username, id);
       const token = await this.issueSession(account);
       await this.persist();
@@ -299,7 +305,21 @@ export class DozHub {
 }
 
 function normalizeUsername(value) { return typeof value === "string" ? value.trim().toLowerCase() : ""; }
-function validUsername(value) { return /^[a-z0-9_]{3,20}$/.test(value); }
+function validUsername(value) { return /^[a-z0-9]{3,20}$/.test(value); }
+function validateProfile(data) {
+  const name = typeof data?.name === "string" ? data.name.trim() : "";
+  const email = typeof data?.email === "string" ? data.email.trim() : "";
+  const phone = typeof data?.phone === "string" ? data.phone.replace(/[\\s()-]/g, "") : "";
+  const bio = typeof data?.bio === "string" ? data.bio.trim() : "";
+  const avatar = typeof data?.avatar === "string" ? data.avatar : "avatar-1";
+  if (name.length < 2 || name.length > 40) return { ok:false, error:"اسم باید بین ۲ تا ۴۰ نویسه باشد." };
+  if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return { ok:false, error:"ایمیل معتبر وارد کن." };
+  if (!/^\\+?[0-9]{8,15}$/.test(phone)) return { ok:false, error:"شماره همراه معتبر وارد کن." };
+  if (bio.length > 240) return { ok:false, error:"بیوگرافی حداکثر ۲۴۰ نویسه است." };
+  if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image\\/(png|jpeg|webp);base64,/.test(avatar)))
+    return { ok:false, error:"تصویر پروفایل باید PNG، JPG یا WebP و کمتر از ۲۰۰ کیلوبایت باشد." };
+  return { ok:true, value:{ name, email, phone, bio, avatar } };
+}
 function validPassword(value) { return typeof value === "string" && value.length >= 10 && value.length <= 128; }
 async function passwordHash(password, salt) {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
@@ -314,7 +334,7 @@ async function verifyPassword(password, account) {
   } catch { return false; }
 }
 async function sha256(value) { return b64(await crypto.subtle.digest("SHA-256", enc.encode(value))); }
-function publicAccount(a) { return { id: a.id, username: a.username, createdAt: a.createdAt }; }
+function publicAccount(a) { return { id: a.id, username: a.username, name: a.name || "", email: a.email || "", phone: a.phone || "", bio: a.bio || "", avatar: a.avatar || "avatar-1", createdAt: a.createdAt }; }
 function validConfig(c) {
   return !!c && [9,17].includes(Number(c.size)) && ["simple","classic","advanced"].includes(c.mode) &&
     [3,5,7].includes(Number(c.rounds)) && [0,60,120,180].includes(Number(c.time));
