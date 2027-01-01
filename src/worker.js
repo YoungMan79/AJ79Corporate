@@ -85,6 +85,22 @@ export class DozHub {
       return account ? json({ authenticated: true, account: publicAccount(account) }, 200, cors) : json({ authenticated: false }, 401, cors);
     }
 
+    if (url.pathname === "/api/auth/profile" && request.method === "POST") {
+      const account = await this.authenticate(request);
+      if (!account) return json({ error: "نشست معتبر نیست؛ دوباره وارد شو." }, 401, cors);
+      const data = await body();
+      const name = typeof data?.name === "string" ? data.name.trim() : "";
+      const bio = typeof data?.bio === "string" ? data.bio.trim() : "";
+      const avatar = typeof data?.avatar === "string" ? data.avatar : account.avatar;
+      if (name.length < 2 || name.length > 40) return json({ error: "اسم باید بین ۲ تا ۴۰ نویسه باشد." }, 400, cors);
+      if (bio.length > 240) return json({ error: "بیوگرافی حداکثر ۲۴۰ نویسه است." }, 400, cors);
+      if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image\\/(png|jpeg|webp);base64,/.test(avatar)))
+        return json({ error: "تصویر باید PNG، JPG یا WebP و حداکثر ۲۰۰ کیلوبایت باشد." }, 400, cors);
+      account.name = name; account.bio = bio; account.avatar = avatar;
+      await this.persist();
+      return json({ status: "updated", account: publicAccount(account) }, 200, cors);
+    }
+
     if (url.pathname === "/api/auth/logout" && request.method === "POST") {
       const account = await this.authenticate(request);
       if (account) { account.sessionHash = null; account.sessionExpiresAt = 0; await this.persist(); }
