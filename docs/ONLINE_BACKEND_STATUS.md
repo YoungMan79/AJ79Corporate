@@ -1,29 +1,39 @@
-# AJ79 Doz — Online backend foundation
+# AJ79 Doz — Backend implementation status
 
-## Added
-- Cloudflare Worker API entry point.
-- Durable Object matchmaking queue and private room registry.
-- Private room creation and joining by six-character code.
-- WebSocket session binding to a room/player identity.
-- Server-to-server opponent action relay.
-- Health endpoint at `/api/health`.
+## Implemented in this iteration
+- Cloudflare Worker API entry point and Durable Object-backed persistent state.
+- Username/password account registration and login.
+- Passwords are derived with PBKDF2-HMAC-SHA256 (310,000 iterations, unique random salt); plaintext passwords are not stored.
+- Random bearer session tokens are stored only as SHA-256 hashes.
+- One active session per account: a second login is rejected while the current session is valid. Explicit logout releases the session.
+- Account UI on the Profile tab, using sessionStorage for the bearer token.
+- Authoritative WebSocket move validation: turn ownership, placement count, valid indices, own-piece selection, empty destination and connected-edge movement are checked server-side.
+- Server calculates line wins and round score; client-supplied win claims are not accepted.
+- Private room becomes active when its second player joins.
+- Matchmaking and private room transport endpoints remain available.
 
-## Important limitations
-This is an infrastructure foundation, not a production-ready online game:
-- Accounts, password hashing, single-device sessions, recovery and authorization are not implemented.
-- D1 persistence, match history, ratings, coins, gems and achievements are not implemented.
-- The WebSocket relay does not validate board moves or game outcomes. It must not be used to award ranked results until authoritative game-rule validation is implemented.
-- Queue polling and stale queue cleanup need to be added before public matchmaking.
-- Abuse controls, rate limits, monitoring and moderation are still required.
+## Not yet production-ready
+- The browser's existing local board is not yet replaced by a fully synchronized online board UI. The server-side authoritative action engine exists, but the visual board still needs to be wired to send actions and render `game_state` events.
+- The 17-point advanced graph is still a provisional interpretation; it must be checked against the user's exact reference diagrams before ranked play.
+- Per-player clocks, server-enforced timeout, reconnect grace period, resignation, fair hidden first-player selection, match settlement and full match history are not complete.
+- No D1 database migration, password reset, username recovery/change, account deletion, rate limiting, abuse monitoring or admin console yet.
+- Sessions currently expire after 30 days. Users should explicitly log out before moving to another device. A lost-device recovery flow is not yet implemented.
+- Matchmaking queue cleanup and stale room expiry still need scheduled handling.
+- Ranked rewards, cups, coins, gems, missions, achievements and leaderboards are not awarded by this backend yet.
 
 ## API
 - `GET /api/health`
-- `POST /api/matchmaking/queue` with `{ "config": { "size": 9, "mode": "simple", "rounds": 5, "time": 0 } }`
+- `POST /api/auth/register` — `{ "username": "player_01", "password": "at-least-10-characters" }`
+- `POST /api/auth/login` — same body
+- `GET /api/auth/me` — bearer token required
+- `POST /api/auth/logout` — bearer token required
+- `POST /api/matchmaking/queue`
+- `GET /api/matchmaking/queue?playerId=...`
 - `DELETE /api/matchmaking/queue?playerId=...`
-- `POST /api/rooms` with the same config shape
+- `POST /api/rooms`
 - `POST /api/rooms/{CODE}/join`
 - `GET /api/rooms/{CODE}`
 - `GET /api/rooms/{CODE}/ws?playerId=...` (WebSocket upgrade)
 
-## Deployment
-The Worker uses the `ASSETS` binding to serve the existing root-level website and a Durable Object named `DOZ_HUB`. The first deployment requires the Durable Object migration in `wrangler.jsonc` to be applied.
+## Deployment note
+The Worker is configured through `wrangler.jsonc`, serves the existing root-level static assets, and binds the SQLite-backed Durable Object `DozHub`. The first deployment requires the configured Durable Object migration to be applied by Wrangler. Confirm the Cloudflare deployment status and call `/api/health` after deployment.
