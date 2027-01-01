@@ -14,7 +14,7 @@
 
 ## Not yet production-ready
 - The online section now has a separate live board that sends placement/movement actions and renders authoritative `game_state` updates. The original local demo board remains available separately; the full experience still needs unified match flow and end-of-match screens.
-- The 17-point advanced graph is still a provisional interpretation; it must be checked against the user's exact reference diagrams before ranked play. The live board currently mirrors this provisional graph.
+- The 17-point graph has a provisional connected-neighbor implementation, including sparse horizontal/vertical rows. The advanced graph and all six variants must still be checked against the user's exact reference diagrams before ranked play.
 - Per-player clocks, server-enforced timeout, reconnect grace period, resignation, fair hidden first-player selection, match settlement and full match history are not complete.
 - No D1 database migration, password reset, username recovery/change, account deletion, rate limiting, abuse monitoring or admin console yet.
 - Sessions currently expire after 30 days. Users should explicitly log out before moving to another device. A lost-device recovery flow is not yet implemented.
