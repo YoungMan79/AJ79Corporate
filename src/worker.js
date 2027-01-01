@@ -309,14 +309,14 @@ function validUsername(value) { return /^[a-z0-9]{3,20}$/.test(value); }
 function validateProfile(data) {
   const name = typeof data?.name === "string" ? data.name.trim() : "";
   const email = typeof data?.email === "string" ? data.email.trim() : "";
-  const phone = typeof data?.phone === "string" ? data.phone.replace(/[\\s()-]/g, "") : "";
+  const phone = typeof data?.phone === "string" ? data.phone.replace(/[\s()-]/g, "") : "";
   const bio = typeof data?.bio === "string" ? data.bio.trim() : "";
   const avatar = typeof data?.avatar === "string" ? data.avatar : "avatar-1";
   if (name.length < 2 || name.length > 40) return { ok:false, error:"اسم باید بین ۲ تا ۴۰ نویسه باشد." };
-  if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return { ok:false, error:"ایمیل معتبر وارد کن." };
-  if (!/^\\+?[0-9]{8,15}$/.test(phone)) return { ok:false, error:"شماره همراه معتبر وارد کن." };
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok:false, error:"ایمیل معتبر وارد کن." };
+  if (!/^\+?[0-9]{8,15}$/.test(phone)) return { ok:false, error:"شماره همراه معتبر وارد کن." };
   if (bio.length > 240) return { ok:false, error:"بیوگرافی حداکثر ۲۴۰ نویسه است." };
-  if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image\\/(png|jpeg|webp);base64,/.test(avatar)))
+  if (avatar.length > 280000 || (avatar.startsWith("data:") && !/^data:image\/(png|jpeg|webp);base64,/.test(avatar)))
     return { ok:false, error:"تصویر پروفایل باید PNG، JPG یا WebP و کمتر از ۲۰۰ کیلوبایت باشد." };
   return { ok:true, value:{ name, email, phone, bio, avatar } };
 }
