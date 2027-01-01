@@ -10,3 +10,12 @@
 .account-fields input{min-width:0;width:100%;background:#0e1629;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px;font:12px var(--font)}
 #aj-account-status{font-size:11px;color:var(--cyan);margin:13px 0 0;min-height:24px}
 @media(max-width:560px){.account-fields{grid-template-columns:1fr}}
+
+.aj-auth-screen{min-height:calc(100vh - 75px);display:grid;place-items:center;padding:24px 14px;background:radial-gradient(circle at 50% 10%,#526cff25,transparent 38%)}
+.aj-auth-card{width:min(560px,100%);padding:clamp(20px,5vw,34px);border:1px solid #ffffff20;border-radius:22px;background:linear-gradient(145deg,#172440,#111a2e);box-shadow:0 24px 80px #0005}
+.aj-auth-brand{direction:ltr;text-align:center;font-size:30px;font-weight:900;color:#f4f6ff}.aj-auth-brand span{color:#63e6df}.aj-auth-brand small{display:block;font-size:9px;letter-spacing:3px;color:#91a1c2}
+.aj-auth-card h1{text-align:center;font-size:22px;margin:18px 0 4px}.aj-auth-sub{text-align:center;color:#9cabc7;font-size:11px;line-height:2}
+.aj-auth-tabs{display:flex;gap:8px;margin:20px 0}.aj-auth-tabs button{flex:1;padding:11px;border-radius:10px;border:1px solid #ffffff20;background:#0e172b;color:#aebbd5;font:600 12px var(--font)}.aj-auth-tabs button.active{background:#24405a;border-color:#63e6df;color:#63e6df}
+.aj-auth-form{display:grid;grid-template-columns:1fr 1fr;gap:12px}.aj-auth-form[hidden]{display:none}.aj-auth-form label{display:grid;gap:6px;color:#c7d2e8;font-size:11px}.aj-auth-form input,.aj-auth-form select,.aj-auth-form textarea{width:100%;min-width:0;box-sizing:border-box;padding:11px;border:1px solid #ffffff20;border-radius:9px;background:#0c1528;color:#f4f6ff;font:12px var(--font);direction:rtl}.aj-auth-form input[type=file]{font-size:10px}.aj-auth-form textarea{resize:vertical}.aj-auth-form label:has(textarea){grid-column:1/-1}.aj-auth-submit{grid-column:1/-1;border:0;border-radius:10px;padding:13px;background:linear-gradient(110deg,#5578ff,#63cbd4);color:#071426;font:800 13px var(--font);cursor:pointer;margin-top:5px}
+#aj-auth-status{min-height:22px;color:#63e6df;text-align:center;font-size:11px;margin:12px 0 0}
+@media(max-width:520px){.aj-auth-form{grid-template-columns:1fr}.aj-auth-form label:has(textarea){grid-column:auto}}
