@@ -132,7 +132,7 @@ export class DozHub {
       const playerId = crypto.randomUUID(); room.players.push({ id: playerId, side: 1 });
       room.status = "playing"; room.updatedAt = now();
       room.game.turnStartedAt = now();
-      if (room.config.time > 0) await this.ctx.storage.setAlarm(now() + room.game.clocks[room.game.turn]);
+      await this.scheduleNextAlarm();
       await this.persist();
       this.broadcast(room.code, { type: "room_ready", room: publicRoom(room) });
       return json({ status: "joined", roomCode: room.code, playerId, side: 1, room: publicRoom(room) }, 200, cors);
@@ -233,32 +233,41 @@ export class DozHub {
       }
     } else room.game.turn = 1 - side;
     room.game.turnStartedAt = room.status === "playing" ? now() : null;
-    if (room.status === "playing" && room.config.time > 0)
-      await this.ctx.storage.setAlarm(now() + room.game.clocks[room.game.turn]);
-    else if (room.status === "finished") await this.ctx.storage.deleteAlarm();
+    await this.scheduleNextAlarm();
     await this.persist();
     this.broadcast(room.code, { type: "game_state", game: publicGame(room), lastAction: { side, action }, roundWinner: won ? side : null });
   }
 
+  async scheduleNextAlarm() {
+    let earliest = Infinity;
+    for (const room of this.rooms.values()) {
+      if (room.status !== "playing" || room.config.time <= 0 || !room.game.turnStartedAt) continue;
+      const deadline = room.game.turnStartedAt + room.game.clocks[room.game.turn];
+      if (deadline < earliest) earliest = deadline;
+    }
+    if (earliest === Infinity) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(Math.max(now() + 50, earliest));
+  }
+
   async alarm() {
     await this.ready;
-    const current = [...this.rooms.values()].find(r => r.status === "playing" && r.config.time > 0 && r.game.turnStartedAt);
-    if (!current) return;
-    const side = current.game.turn;
-    const elapsed = now() - current.game.turnStartedAt;
-    const remaining = current.game.clocks[side] - elapsed;
-    if (remaining > 0) {
-      await this.ctx.storage.setAlarm(now() + remaining);
-      return;
+    const currentTime = now();
+    for (const room of this.rooms.values()) {
+      if (room.status !== "playing" || room.config.time <= 0 || !room.game.turnStartedAt) continue;
+      const side = room.game.turn;
+      const remaining = room.game.clocks[side] - (currentTime - room.game.turnStartedAt);
+      if (remaining <= 0) {
+        room.game.clocks[side] = 0;
+        room.game.winner = 1 - side;
+        room.game.finishedReason = "timeout";
+        room.game.turnStartedAt = null;
+        room.status = "finished";
+        room.updatedAt = currentTime;
+        this.broadcast(room.code, { type: "game_state", game: publicGame(room), finishedReason: "timeout" });
+      }
     }
-    current.game.clocks[side] = 0;
-    current.game.winner = 1 - side;
-    current.game.finishedReason = "timeout";
-    current.game.turnStartedAt = null;
-    current.status = "finished";
-    current.updatedAt = now();
     await this.persist();
-    this.broadcast(current.code, { type: "game_state", game: publicGame(current), finishedReason: "timeout" });
+    await this.scheduleNextAlarm();
   }
 
   webSocketClose(socket) {
